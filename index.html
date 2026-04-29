@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>2026 与父母欧洲火车之旅 · 真实铁路轨迹</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+    #map { height: 100vh; width: 100%; }
+    .header {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(255,255,255,0.96); padding: 10px 18px; border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.15); z-index: 1000; text-align: center;
+    }
+    .header h1 { margin: 0; font-size: 16px; color: #2c3e50; }
+    .header .sub { margin-top: 4px; font-size: 12px; color: #7f8c8d; }
+    .legend {
+      position: absolute; bottom: 20px; left: 20px; z-index: 1000;
+      background: rgba(255,255,255,0.96); padding: 12px 14px; border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.15); font-size: 12px; max-width: 300px;
+      max-height: 70vh; overflow-y: auto;
+    }
+    .legend h3 { margin: 0 0 8px 0; font-size: 13px; color: #2c3e50; }
+    .legend ol { margin: 0; padding-left: 22px; color: #34495e; line-height: 1.6; }
+    .legend .country { color: #7f8c8d; font-size: 11px; }
+    .legend .km { color: #aaa; font-size: 10px; float: right; }
+    .legend .seg { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #ddd; font-size: 11px; color: #666; }
+    .legend .seg span { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+    .legend .total { margin-top: 6px; padding: 6px 8px; background: #ecf0f1; border-radius: 6px; font-weight: 600; color: #2c3e50; text-align: center; }
+    .stop-label {
+      background: #fff; border: 2px solid #e74c3c; border-radius: 14px;
+      padding: 2px 8px; font-size: 11px; font-weight: 600; color: #2c3e50;
+      white-space: nowrap; box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>🚆 2026 与父母欧洲火车之旅 · 真实铁路轨迹</h1>
+    <div class="sub">数据源：OpenStreetMap 铁路网 / signal.eu.org 路径规划</div>
+  </div>
+
+  <div class="legend">
+    <h3>行程顺序（19 站）</h3>
+    <ol id="route-list"></ol>
+    <div class="total" id="total-km">— km</div>
+    <div class="seg">
+      <div><span style="background:#e67e22"></span>德国 ↔ 瑞士</div>
+      <div><span style="background:#c0392b"></span>瑞士阿尔卑斯</div>
+      <div><span style="background:#16a085"></span>瑞士 → 意大利</div>
+      <div><span style="background:#2980b9"></span>意大利 → 法国</div>
+      <div><span style="background:#8e44ad"></span>蔚蓝海岸环线</div>
+      <div><span style="background:#2c3e50"></span>Nice → Paris</div>
+      <div><span style="background:#0277bd"></span>⛴️ Genoa 海上游</div>
+      <div style="margin-top:6px;color:#888">虚线 = 返回 / 回程<br/>实线火车 = 真实铁轨几何<br/>⛴️ 蓝色虚线 = 海上船程</div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="routes.js"></script>
+  <script>
+    const map = L.map('map').setView([46.5, 7.5], 6);
+
+    const esriStreet = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles © Esri', maxZoom: 19,
+    }).addTo(map);
+    const esriTopo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles © Esri', maxZoom: 19,
+    });
+    const esriImagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles © Esri', maxZoom: 19,
+    });
+    const railOverlay = L.tileLayer('https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png', {
+      attribution: '© OpenRailwayMap', subdomains: 'abc', maxZoom: 19, opacity: 0.85,
+    });
+    L.control.layers(
+      { "🗺️ Esri 街道": esriStreet, "🏔️ Esri 地形": esriTopo, "🛰️ Esri 卫星": esriImagery },
+      { "🚉 铁路线 (OpenRailwayMap)": railOverlay },
+      { position: 'topright', collapsed: false }
+    ).addTo(map);
+
+    // 站点（标签 / popup）
+    const mainStops = [
+      { ll: [48.1351, 11.5820], name: "Munich",       country: "🇩🇪 德国" },
+      { ll: [47.3782,  8.5402], name: "Zurich",       country: "🇨🇭 转车站" },
+      { ll: [46.6902,  7.8696], name: "Interlaken Ost",   country: "🇨🇭 瑞士" },
+      { ll: [46.6241,  8.0414], name: "Grindelwald",  country: "🇨🇭 瑞士" },
+      { ll: [46.5475,  7.9852], name: "Jungfraujoch", country: "🇨🇭 欧洲之巅 3454m" },
+      { ll: [46.5937,  7.9085], name: "Lauterbrunnen",country: "🇨🇭 瑞士" },
+      { ll: [46.6902,  7.8696], name: "Interlaken Ost",   country: "🇨🇭 返回" },
+      { ll: [46.1944,  9.0175], name: "Bellinzona",   country: "🇨🇭 瑞士" },
+      { ll: [45.4642,  9.1900], name: "Milano",       country: "🇮🇹 意大利" },
+      { ll: [44.4056,  8.9463], name: "Genoa",        country: "🇮🇹 意大利" },
+      { ll: [44.3491,  9.1551], name: "Camogli",      country: "🇮🇹 ⛴️ 渔村" },
+      { ll: [44.3158,  9.1741], name: "San Fruttuoso",country: "🇮🇹 ⛴️ 修道院海湾" },
+      { ll: [44.3038,  9.2099], name: "Portofino",    country: "🇮🇹 ⛴️ 名港" },
+      { ll: [43.7906,  7.6085], name: "Ventimiglia",  country: "🇮🇹 转车站" },
+      { ll: [43.7102,  7.2620], name: "Nice",         country: "🇫🇷 法国" },
+      { ll: [43.7384,  7.4246], name: "Monaco",       country: "🇲🇨 摩纳哥" },
+      { ll: [43.7747,  7.5000], name: "Menton",       country: "🇫🇷 法国" },
+      { ll: [43.7211,  7.3636], name: "Èze-sur-Mer",  country: "🇫🇷 鹫巢小镇" },
+      { ll: [43.7102,  7.2620], name: "Nice",         country: "🇫🇷 返回" },
+      { ll: [43.5528,  7.0174], name: "Cannes",       country: "🇫🇷 法国" },
+      { ll: [43.5808,  7.1251], name: "Antibes",      country: "🇫🇷 法国" },
+      { ll: [43.7102,  7.2620], name: "Nice",         country: "🇫🇷 返回" },
+      { ll: [48.8566,  2.3522], name: "Paris",        country: "🇫🇷 法国" },
+      { ll: [48.1351, 11.5820], name: "Munich",       country: "🇩🇪 回程" },
+    ];
+
+    // 真实铁路几何由 routes.js 通过 <script> 注入到 window.ROUTES
+    if (window.ROUTES) {
+      drawRoutes(window.ROUTES);
+    } else {
+      alert('无法加载 routes.js — 请确保该文件与 HTML 在同一目录');
+    }
+
+    function drawRoutes(routes) {
+      const ul = document.getElementById('route-list');
+      let total = 0;
+      let trainKm = 0, boatKm = 0;
+      routes.forEach((seg, i) => {
+        if (!seg.geometry) return;
+        const latlngs = seg.geometry.coordinates.map(c => [c[1], c[0]]);
+        // dash: 0=solid, 1=return(6,6), 2=boat outbound(2,8), 3=boat return(2,8 dotted)
+        const isBoat = seg.dash === 2 || seg.dash === 3;
+        const dash = (seg.dash === 1) ? '6,6'
+                    : (seg.dash === 2) ? '4,8'
+                    : (seg.dash === 3) ? '2,6' : null;
+
+        // 白色描边
+        L.polyline(latlngs, {
+          color: '#ffffff', weight: isBoat ? 6 : 7, opacity: 0.55, lineJoin: 'round',
+        }).addTo(map);
+        // 段颜色
+        L.polyline(latlngs, {
+          color: seg.color, weight: isBoat ? 3.2 : 4, opacity: 0.95,
+          dashArray: dash, lineJoin: 'round', lineCap: 'round',
+        }).addTo(map).bindTooltip(`${seg.name} · ${seg.distance_km} km`, { sticky: true });
+
+        total += seg.distance_km || 0;
+        if (isBoat) boatKm += seg.distance_km; else trainKm += seg.distance_km;
+        const li = document.createElement('li');
+        li.innerHTML = `${seg.name} <span class="km">${seg.distance_km} km</span>`;
+        ul.appendChild(li);
+      });
+      document.getElementById('total-km').innerHTML =
+        `🚆 火车 ${Math.round(trainKm).toLocaleString()} km` +
+        (boatKm ? ` + ⛴️ 船 ${Math.round(boatKm)} km` : '') +
+        `<br/>合计 ${Math.round(total).toLocaleString()} km`;
+
+      // 站点 marker
+      const seen = new Set();
+      mainStops.forEach((stop) => {
+        const key = `${stop.ll[0].toFixed(3)},${stop.ll[1].toFixed(3)}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        const order = mainStops
+          .map((s, i) => (Math.abs(s.ll[0]-stop.ll[0])<0.01 && Math.abs(s.ll[1]-stop.ll[1])<0.01 ? i+1 : null))
+          .filter(Boolean).join(' / ');
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="stop-label">${order}. ${stop.name}</div>`,
+          iconSize: null, iconAnchor: [0, 0],
+        });
+        L.marker(stop.ll, { icon })
+          .addTo(map)
+          .bindPopup(`<b>${stop.name}</b><br/>${stop.country}<br/>行程第 ${order} 站`);
+      });
+
+      const bounds = L.latLngBounds(mainStops.map(s => s.ll));
+      map.fitBounds(bounds, { padding: [60, 60] });
+    }
+  </script>
+</body>
+</html>
